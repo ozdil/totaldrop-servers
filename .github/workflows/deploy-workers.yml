@@ -6,9 +6,20 @@ name: Deploy Cloudflare Workers
 on:
   push:
     branches: [main]
+    # Keep in step with the patterns in the `targets` job below.
+    # Each Worker declares zero runtime dependencies (checked by
+    # tools/test-deploy-triggers.mjs), so devDependency bumps
+    # (wrangler, @cloudflare/workers-types, @types/node), tests, and
+    # README edits skip automatic deploys instead of blocking the
+    # `cloudflare` environment queue; use workflow_dispatch to redeploy
+    # manually after a toolchain update (totaldrop#706).
     paths:
-      - cloudflare-rendezvous/**
-      - cloudflare-relay/**
+      - cloudflare-rendezvous/src/**
+      - cloudflare-rendezvous/wrangler.jsonc
+      - cloudflare-rendezvous/tsconfig.json
+      - cloudflare-relay/src/**
+      - cloudflare-relay/wrangler.jsonc
+      - cloudflare-relay/tsconfig.json
       - rust-shared/tools/probe.mjs
   workflow_dispatch:
     inputs:
@@ -40,21 +51,24 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if [ "$EVENT" = workflow_dispatch ]; then
-            case $CHOSEN in
-              rendezvous) list='["rendezvous"]' ;;
-              relay) list='["relay"]' ;;
-              both) list='["rendezvous","relay"]' ;;
-            esac
+            files=$(case $CHOSEN in
+              rendezvous) echo cloudflare-rendezvous/src/ ;;
+              relay) echo cloudflare-relay/src/ ;;
+              both) printf '%s\n' cloudflare-rendezvous/src/ cloudflare-relay/src/ ;;
+            esac)
+          # A new branch or a force push has no usable "before"; deploy all.
           elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            # Names unquoted, and both sides of a rename, so a file moved out
+            # of a Worker still deploys that Worker.
             files=$(git -c core.quotePath=false diff --no-renames --name-only "$BEFORE" "$GITHUB_SHA")
-            list=$(printf '%s\n' "$files" | awk '
-              /^cloudflare-rendezvous\//          { t["rendezvous"] = 1 }
-              /^cloudflare-relay\//               { t["relay"] = 1 }
-              /^rust-shared\/tools\/probe\.mjs$/  { t["rendezvous"] = t["relay"] = 1 }
-              END { s = ""; for (k in t) s = s (s ? "," : "") "\"" k "\""; print "[" s "]" }')
           else
-            list='["rendezvous","relay"]'
+            files=$(printf '%s\n' cloudflare-rendezvous/src/ cloudflare-relay/src/)
           fi
+          list=$(printf '%s\n' "$files" | awk '
+            /^cloudflare-rendezvous\/(src\/|wrangler\.jsonc$|tsconfig\.json$)/ { t["rendezvous"] = 1 }
+            /^cloudflare-relay\/(src\/|wrangler\.jsonc$|tsconfig\.json$)/      { t["relay"] = 1 }
+            /^rust-shared\/tools\/probe\.mjs$/                                 { t["rendezvous"] = t["relay"] = 1 }
+            END { s = ""; for (k in t) s = s (s ? "," : "") "\"" k "\""; print "[" s "]" }')
           echo "targets: $list"
           echo "list=$list" >> "$GITHUB_OUTPUT"
 
@@ -79,6 +93,8 @@ jobs:
         run: npm ci --ignore-scripts && npm run check && npm test
       - name: Verify health probe syntax
         run: node --check rust-shared/tools/probe.mjs
+      - name: Verify Cloudflare Worker deploy triggers stay aligned
+        run: node --test tools/test-deploy-triggers.mjs
 
   deploy:
     name: Deploy ${{ matrix.target }} Worker

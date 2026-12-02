@@ -20,6 +20,7 @@ totaldrop-servers/
     tools/probe.mjs                    Post-deploy health probe for rendezvous, relay, and site
   tools/
     check-spdx.sh                      Verifies SPDX headers on all tracked source files
+    test-deploy-triggers.mjs           Verifies Cloudflare Worker deploy trigger alignment
   target-linux-x86_64/
     build.sh                           Builds x86_64-unknown-linux-gnu / x86_64-unknown-linux-musl binaries
     totaldrop-rendezvous.service       Hardened x86_64 systemd unit (DynamicUser, ProtectSystem=strict)
@@ -48,7 +49,8 @@ totaldrop-servers/
 | `GET /v0/mailbox/<n>` | Upgrades to WebSocket for `claim`, `add`, and `close` on mailbox `<n>` |
 
 - **Origin header rejection (`#450`):** Any WebSocket upgrade request carrying an `Origin` header (sent by every browser, never by TotalDrop native apps or CLI) receives HTTP `403` before any rate-limit token is spent.
-- **Per-client rate limiting:** Keyed by IPv4 `/32` or IPv6 `/64` under an in-memory random key; allows a burst of 60 allocations/mailbox openings and replenishes 1 per second. Refused lookups are not counted.
+- **Pre-parse frame and CBOR bounds (`totaldrop#677`):** Both `totaldrop-rendezvous` and `cloudflare-rendezvous` refuse client frames larger than `MAX_MAILBOX_BODY + 1024` bytes before CBOR decoding and bound CBOR nesting (16) and top-level map keys (64); `cloudflare-rendezvous` additionally bounds nested map keys and CBOR array items at 64.
+- **Per-client rate limiting:** Keyed by IPv4 `/32` or IPv6 `/64` under an in-memory random key; allows a burst of 60 allocations/mailbox openings and replenishes 1 per second, enforced at WebSocket upgrade on both `/v0/allocate` and `/v0/mailbox/<n>` (`totaldrop#677`). Refused requests are not counted.
 - **Ephemeral lifecycle:** Unclaimed mailboxes expire after 15 minutes; claimed mailboxes live at most 1 hour and are erased as soon as both sides close. Failed nameplates rest 24 hours before reuse; cleanly closed nameplates rest 10 minutes.
 
 ### Relay (`totaldrop-relay` and `cloudflare-relay`)
@@ -82,7 +84,10 @@ Requires Node.js `22.18+` (`24 LTS` in CI with native TypeScript test execution)
 (cd cloudflare-rendezvous && npm ci --ignore-scripts && npm run check && npm test)
 (cd cloudflare-relay && npm ci --ignore-scripts && npm run check && npm test)
 node --check rust-shared/tools/probe.mjs
+node --test tools/test-deploy-triggers.mjs
 ```
+
+Automatic Cloudflare Worker deploys (`.github/workflows/deploy-workers.yml`) trigger only on runtime-relevant files (`src/**`, `wrangler.jsonc`, `tsconfig.json`, and `rust-shared/tools/probe.mjs`). Changes limited to `devDependencies` (such as `wrangler`), unit tests, or docs do not queue automatic deploys; because a `wrangler` bump can update its bundler (`esbuild`), it takes effect on the next runtime change or immediately via manual `workflow_dispatch`.
 
 ## Building Native Linux Binaries
 

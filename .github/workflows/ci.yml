@@ -44,6 +44,8 @@ jobs:
           npm test
       - name: Verify deploy health probe syntax
         run: node --check rust-shared/tools/probe.mjs
+      - name: Verify Cloudflare Worker deploy triggers stay aligned
+        run: node --test tools/test-deploy-triggers.mjs
 
   rust-servers:
     name: Rust servers (${{ matrix.os }})
