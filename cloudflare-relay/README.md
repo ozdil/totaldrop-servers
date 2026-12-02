@@ -29,8 +29,12 @@ TOTALDROP_TEST_RELAY=ws://127.0.0.1:8798/v0/relay cargo test -p totaldrop-cli --
 ## Deploy
 
 Deploys run from CI, from `main` only, after the owner approves them in the
-`cloudflare` environment (`.github/workflows/deploy.yml`). A health probe
-(`rust-shared/tools/probe.mjs relay`) follows every deploy. Setup and
-self-hosting options are documented in [../README.md](../README.md).
+`cloudflare` environment (`.github/workflows/deploy-workers.yml`). Automatic
+deploys trigger only on runtime-relevant inputs (`src/**`, `wrangler.jsonc`,
+`tsconfig.json`, and `rust-shared/tools/probe.mjs`); `devDependencies`, test,
+and doc-only changes skip automatic deploys and can be deployed manually via
+`workflow_dispatch`. A health probe (`rust-shared/tools/probe.mjs relay`)
+follows every deploy. Setup and self-hosting options are documented in
+[../README.md](../README.md).
 
 The route in `wrangler.jsonc` attaches the Worker to the custom domain `relay.totaldrop.app`. Cloudflare creates the DNS record itself.
